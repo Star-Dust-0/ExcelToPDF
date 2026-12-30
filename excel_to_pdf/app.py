@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -51,6 +52,8 @@ class App(ctk.CTk):
         self.last_pdf: Path | None = None
         self.busy = False
         self.update_info = None
+        self._queue: queue.Queue = queue.Queue()
+        self._pump_id = None
 
         self.title(APP_NAME)
         self.geometry(f"{WINDOW_W}x{WINDOW_H}")
@@ -61,6 +64,7 @@ class App(ctk.CTk):
         self._build()
         self.drop_target = None
         self.after(200, self._hook_drop)
+        self._pump_id = self.after(60, self._pump)
         self.bind("<Control-o>", lambda _e: self.browse())
         self.bind("<Control-O>", lambda _e: self.browse())
         self.bind("<Control-p>", lambda _e: self.start_export())
@@ -473,11 +477,11 @@ class App(ctk.CTk):
             pass
         try:
             sheets = self.reader(path)
-            self.after(0, lambda: self._loaded(path, sheets))
+            self._post(lambda: self._loaded(path, sheets))
         except ExcelError as exc:
-            self.after(0, lambda: self._failed(str(exc)))
+            self._post(lambda: self._failed(str(exc)))
         except Exception as exc:  # noqa: BLE001
-            self.after(0, lambda: self._failed(f"Could not read the workbook: {exc}"))
+            self._post(lambda: self._failed(f"Could not read the workbook: {exc}"))
 
     def _loaded(self, path: Path, sheets: list[SheetInfo]) -> None:
         self.workbook_path = path
@@ -540,14 +544,29 @@ class App(ctk.CTk):
                 result = session.export(names, target, progress=self._progress)
             finally:
                 session.close()
-            self.after(0, lambda: self._exported(result.pdf_path, result.size_bytes))
+            self._post(lambda: self._exported(result.pdf_path, result.size_bytes))
         except ExcelError as exc:
-            self.after(0, lambda: self._failed(str(exc)))
+            self._post(lambda: self._failed(str(exc)))
         except Exception as exc:  # noqa: BLE001
-            self.after(0, lambda: self._failed(f"Printing failed: {exc}"))
+            self._post(lambda: self._failed(f"Printing failed: {exc}"))
+
+    def _pump(self) -> None:
+        """Run worker results on the tkinter thread, the only thread allowed to touch it."""
+        try:
+            while True:
+                task = self._queue.get_nowait()
+                task()
+        except queue.Empty:
+            pass
+        except Exception:  # noqa: BLE001 - one bad result must not stop the window
+            pass
+        self._pump_id = self.after(60, self._pump)
+
+    def _post(self, task) -> None:
+        self._queue.put(task)
 
     def _progress(self, message: str) -> None:
-        self.after(0, lambda: self.status_label.configure(text=message))
+        self._post(lambda: self.status_label.configure(text=message))
 
     def _exported(self, pdf: Path, size: int) -> None:
         self.last_pdf = pdf
@@ -592,7 +611,7 @@ class App(ctk.CTk):
         info = updater.latest()
         if info:
             self.update_info = info
-            self.after(0, self._show_update)
+            self._post(self._show_update)
 
     def _show_update(self) -> None:
         if not self.update_info:
@@ -618,6 +637,12 @@ class App(ctk.CTk):
         )
 
     def _on_close(self) -> None:
+        if self._pump_id is not None:
+            try:
+                self.after_cancel(self._pump_id)
+            except Exception:  # noqa: BLE001
+                pass
+            self._pump_id = None
         try:
             if self.drop_target is not None:
                 self.drop_target.remove()
