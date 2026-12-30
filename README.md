@@ -35,7 +35,9 @@ ExcelToPDF opens your workbook in a private, invisible copy of Microsoft Excel, 
 
 <div align="center">
 
-<img src="docs/screenshot-main.png" alt="The ExcelToPDF window with a workbook loaded and its sheets listed" width="860">
+<img src="docs/screenshot-main.png" alt="The ExcelToPDF window in the light theme, with a workbook loaded and its sheets listed" width="860">
+
+<img src="docs/screenshot-dark.png" alt="The same window in the dark theme" width="860">
 
 </div>
 
