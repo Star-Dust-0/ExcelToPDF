@@ -35,6 +35,7 @@ jobs:
           New-Item -ItemType Directory -Force docs | Out-Null
           pwsh build/capture-window.ps1 -AppProcessId $app.Id -OutFile "$PWD/docs/screenshot-main.png"
           Stop-Process -Id $app.Id -Force
+          Get-Content "$env:APPDATA/ExcelToPDF/app.log" -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
         with:

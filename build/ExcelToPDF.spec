@@ -30,7 +30,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     runtime_hooks=[],
-    excludes=["pytest", "PIL", "openpyxl", "pypdf", "numpy", "setuptools"],
+    excludes=["pytest", "PIL", "pypdf", "numpy", "setuptools"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

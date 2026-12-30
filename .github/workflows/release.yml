@@ -89,6 +89,7 @@ jobs:
           if ($app.HasExited) { throw "The app exited at launch (code $($app.ExitCode))" }
           pwsh build/capture-window.ps1 -AppProcessId $app.Id -OutFile "$PWD/app-launch.png"
           Stop-Process -Id $app.Id -Force
+          Get-Content "$env:APPDATA/ExcelToPDF/app.log" -ErrorAction SilentlyContinue
           'The app launched, listed the workbook and stayed running'
 
       - name: Build the single file app

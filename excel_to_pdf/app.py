@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox
 
 from . import APP_NAME, __version__, updater
 from . import settings, theme
+from .log import log
 from .dnd import hook_drop
 from .excel import ExcelError, WorkbookSession
 from .workbook import (
@@ -28,7 +29,7 @@ from .workbook import (
     unique_output_path,
 )
 
-WINDOW_W, WINDOW_H = 980, 700
+WINDOW_W, WINDOW_H = 940, 660
 
 
 def resource_path(relative: str) -> Path:
@@ -56,11 +57,12 @@ class App(ctk.CTk):
         self._pump_id = None
 
         self.title(APP_NAME)
-        self.geometry(f"{WINDOW_W}x{WINDOW_H}")
-        self.minsize(840, 580)
+        self.geometry(self._start_geometry())
+        self.minsize(780, 520)
         self.configure(fg_color=self.palette["background"])
         self._set_icon()
 
+        log(f"start {__version__} python={sys.version.split()[0]}")
         self._build()
         self.drop_target = None
         self.after(200, self._hook_drop)
@@ -80,6 +82,19 @@ class App(ctk.CTk):
         if mode in ("dark", "light"):
             return mode
         return "dark" if theme.system_prefers_dark() else "light"
+
+    def _start_geometry(self) -> str:
+        """Never open taller or wider than the screen the window lands on."""
+        try:
+            screen_w = self.winfo_screenwidth()
+            screen_h = self.winfo_screenheight()
+        except Exception:  # noqa: BLE001
+            return f"{WINDOW_W}x{WINDOW_H}"
+        width = min(WINDOW_W, max(760, screen_w - 80))
+        height = min(WINDOW_H, max(520, screen_h - 140))
+        left = max(0, (screen_w - width) // 2)
+        top = max(0, (screen_h - height) // 3)
+        return f"{width}x{height}+{left}+{top}"
 
     def _style_window(self) -> None:
         theme.apply_window_style(self, self.mode == "dark")
@@ -452,6 +467,7 @@ class App(ctk.CTk):
             self.load_workbook(Path(chosen))
 
     def load_workbook(self, path: Path) -> None:
+        log(f"load {path}")
         if self.busy:
             return
         if not is_supported_workbook(path):
@@ -484,6 +500,7 @@ class App(ctk.CTk):
             self._post(lambda: self._failed(f"Could not read the workbook: {exc}"))
 
     def _loaded(self, path: Path, sheets: list[SheetInfo]) -> None:
+        log(f"loaded {path.name}: {[s.name for s in sheets]}")
         self.workbook_path = path
         self.sheets = sheets
         self.selection = Selection(sheets)
@@ -495,6 +512,7 @@ class App(ctk.CTk):
         self._update_footer()
 
     def _failed(self, message: str) -> None:
+        log(f"failed: {message}")
         self._set_busy(False, "")
         self.status_label.configure(text=message, text_color=self.palette["danger"])
         messagebox.showerror(APP_NAME, message)
@@ -569,6 +587,7 @@ class App(ctk.CTk):
         self._post(lambda: self.status_label.configure(text=message))
 
     def _exported(self, pdf: Path, size: int) -> None:
+        log(f"exported {pdf} ({size} bytes)")
         self.last_pdf = pdf
         self._set_busy(False, f"Saved {pdf.name}  -  {human_size(size)}")
         self.status_label.configure(text_color=self.palette["success"])

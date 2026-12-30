@@ -43,6 +43,8 @@ def _self_test(workbook: str, report: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .log import log
+
     parser = argparse.ArgumentParser(prog="ExcelToPDF", add_help=True)
     parser.add_argument("--self-test", metavar="WORKBOOK", help=argparse.SUPPRESS)
     parser.add_argument("--report", metavar="FILE", help=argparse.SUPPRESS)
@@ -65,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .app import main as run_app
 
+    log(f"argv {argv if argv is not None else sys.argv[1:]}")
     if args.preview:
         from .preview import read_sheets
 
