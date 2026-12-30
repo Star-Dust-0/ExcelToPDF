@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/pyinstaller/
+dist/
+*.spec.bak
+.pytest_cache/
+assets/icon.ico.tmp

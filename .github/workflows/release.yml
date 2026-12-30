@@ -1,0 +1,186 @@
+name: Build and release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without the v prefix"
+        required: true
+      publish:
+        description: "Publish the three downloads as a release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Test, build and package
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if ($env:EVENT_NAME -eq 'workflow_dispatch' -and $env:INPUT_VERSION) {
+            $v = $env:INPUT_VERSION.TrimStart('v')
+          } elseif ($env:EVENT_NAME -eq 'push' -and $env:REF_NAME -like 'v*') {
+            $v = $env:REF_NAME.TrimStart('v')
+          } else {
+            $v = (Select-String -Path excel_to_pdf/__init__.py -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
+          }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version: $v" }
+          "value=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $v"
+
+      - name: Tests with real Excel
+        run: python -m pytest -q
+
+      - name: Build the folder app
+        run: pyinstaller build/ExcelToPDF.spec --distpath dist/app --workpath build/pyinstaller --noconfirm
+
+      - name: The packaged exe really prints a workbook
+        shell: pwsh
+        run: |
+          python tests/make_test_workbook.py "$env:TEMP/sample.xlsx"
+          $exe = "dist/app/ExcelToPDF/ExcelToPDF.exe"
+          if (-not (Test-Path $exe)) { throw 'ExcelToPDF.exe was not produced' }
+          $p = Start-Process $exe -ArgumentList '--self-test', "$env:TEMP/sample.xlsx", '--report', "$env:TEMP/report.json" -Wait -PassThru
+          Get-Content "$env:TEMP/report.json"
+          if ($p.ExitCode -ne 0) { throw "Self test failed: $($p.ExitCode)" }
+          $report = Get-Content "$env:TEMP/report.json" -Raw | ConvertFrom-Json
+          if (-not $report.ok) { throw "Self test reported: $($report.error)" }
+          if ($report.printed.Count -lt 3) { throw "Expected at least 3 sheets printed, got $($report.printed.Count)" }
+          if (-not (Test-Path $report.pdf)) { throw 'The self test PDF is missing' }
+          "Printed $($report.printed.Count) sheets to $($report.pdf) ($($report.bytes) bytes)"
+
+      - name: Launch the packaged app and screenshot it
+        shell: pwsh
+        run: |
+          python tests/make_test_workbook.py "$env:TEMP/sample.xlsx"
+          $exe = (Resolve-Path "dist/app/ExcelToPDF/ExcelToPDF.exe").Path
+          $app = Start-Process $exe -ArgumentList "$env:TEMP/sample.xlsx" -PassThru
+          Start-Sleep -Seconds 25
+          $app.Refresh()
+          if ($app.HasExited) { throw "The app exited at launch (code $($app.ExitCode))" }
+          pwsh build/capture-window.ps1 -AppProcessId $app.Id -OutFile "$PWD/app-launch.png"
+          Stop-Process -Id $app.Id -Force
+          'The app launched, opened a workbook and stayed running'
+
+      - name: Build the single file app
+        run: pyinstaller build/ExcelToPDF-onefile.spec --distpath dist/full --workpath build/pyinstaller-onefile --noconfirm
+
+      - name: Package portable, installer and full
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $folder = (Resolve-Path "dist/app/ExcelToPDF").Path
+          New-Item -ItemType Directory -Force dist/out | Out-Null
+
+          @"
+          ExcelToPDF $env:VERSION - x64
+          Windows 10 or Windows 11 (64-bit) with the desktop version of Microsoft Excel installed.
+
+          Portable: extract the whole ZIP, then run ExcelToPDF.exe. Keep all files together.
+          Drag a workbook onto the window, tick the sheets, and press Print to PDF.
+
+          brought to you by Instinct - https://instinct.com
+          "@ | Set-Content "$folder/README.txt" -Encoding utf8
+          Copy-Item LICENSE "$folder/LICENSE.txt" -Force
+
+          Compress-Archive -Path "$folder/*" -DestinationPath "dist/out/ExcelToPDF-v$env:VERSION-portable-win-x64.zip" -CompressionLevel Optimal
+
+          choco install innosetup --no-progress -y | Out-Null
+          iscc "/DBuildDir=$folder" "/DMyAppVersion=$env:VERSION" "/O$PWD/dist/out" "/FExcelToPDF-v$env:VERSION-installer-win-x64" installer/ExcelToPDF.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+
+          New-Item -ItemType Directory -Force dist/full-kit | Out-Null
+          Copy-Item "dist/full/ExcelToPDF.exe" "dist/full-kit/ExcelToPDF.exe"
+          Copy-Item LICENSE "dist/full-kit/LICENSE.txt"
+          @"
+          ExcelToPDF $env:VERSION - x64 - single file
+          Everything is inside ExcelToPDF.exe: extract it anywhere and run it.
+          Needs Windows 10 or 11 (64-bit) and the desktop version of Microsoft Excel.
+
+          brought to you by Instinct - https://instinct.com
+          "@ | Set-Content "dist/full-kit/README.txt" -Encoding utf8
+          Compress-Archive -Path "dist/full-kit/*" -DestinationPath "dist/out/ExcelToPDF-v$env:VERSION-full-win-x64.zip" -CompressionLevel Optimal
+
+          Get-ChildItem dist/out | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+          (Get-ChildItem dist/out -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }) | Set-Content dist/out/SHA256SUMS.txt
+          Get-Content dist/out/SHA256SUMS.txt
+
+      - name: Verify the installer installs and the installed app starts
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $setup = "dist/out/ExcelToPDF-v$env:VERSION-installer-win-x64.exe"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer failed: $($p.ExitCode)" }
+          $dir = Join-Path $env:ProgramFiles 'ExcelToPDF'
+          if (-not (Test-Path "$dir/ExcelToPDF.exe")) { throw 'Installed app missing' }
+          Write-Host "Installed file version: $((Get-Item "$dir/ExcelToPDF.exe").VersionInfo.FileVersion)"
+          $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+          if (-not (Test-Path "$desktop/ExcelToPDF.lnk")) { throw 'Desktop shortcut missing' }
+          python tests/make_test_workbook.py "$env:TEMP/installed.xlsx"
+          $app = Start-Process "$dir/ExcelToPDF.exe" -ArgumentList "$env:TEMP/installed.xlsx" -PassThru
+          Start-Sleep -Seconds 25
+          $app.Refresh()
+          if ($app.HasExited) { throw "Installed app exited at launch ($($app.ExitCode))" }
+          pwsh build/capture-window.ps1 -AppProcessId $app.Id -OutFile "$PWD/installed-launch.png"
+          Stop-Process -Id $app.Id -Force
+          'The installed app launched and stayed running'
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExcelToPDF-build
+          path: |
+            dist/out/*.zip
+            dist/out/*.exe
+            dist/out/SHA256SUMS.txt
+            app-launch.png
+            installed-launch.png
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $tag = "v$env:VERSION"
+          $notes = "version-notes.md"
+          $sections = (Get-Content CHANGELOG.md -Raw) -split '(?m)^## '
+          $section = $sections | Where-Object { $_ -match ('^' + [regex]::Escape($env:VERSION) + '\s') } | Select-Object -First 1
+          if (-not $section) { throw "CHANGELOG.md has no section for $env:VERSION" }
+          ($section -replace '^[^\r\n]*\r?\n', '').Trim() | Set-Content $notes -Encoding utf8
+          gh release view $tag --json tagName | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "ExcelToPDF $tag" --notes-file $notes --latest
+            if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
+          }
+          gh release upload $tag "dist/out/ExcelToPDF-v$env:VERSION-portable-win-x64.zip" "dist/out/ExcelToPDF-v$env:VERSION-installer-win-x64.exe" "dist/out/ExcelToPDF-v$env:VERSION-full-win-x64.zip" "dist/out/SHA256SUMS.txt" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Asset upload failed' }
+          gh release view $tag --json assets --jq '.assets[] | "\(.name) \(.size)"'

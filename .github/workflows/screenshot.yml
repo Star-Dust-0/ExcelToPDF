@@ -1,0 +1,42 @@
+name: Screenshot
+
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshot:
+    name: Run the app and capture the window
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Build the folder app
+        run: pyinstaller build/ExcelToPDF.spec --distpath dist/app --workpath build/pyinstaller --noconfirm
+
+      - name: Open a workbook and capture the window
+        shell: pwsh
+        run: |
+          python tests/make_test_workbook.py "$env:TEMP/sample.xlsx"
+          $exe = (Resolve-Path "dist/app/ExcelToPDF/ExcelToPDF.exe").Path
+          $app = Start-Process $exe -ArgumentList "$env:TEMP/sample.xlsx" -PassThru
+          Start-Sleep -Seconds 25
+          $app.Refresh()
+          if ($app.HasExited) { throw "The app exited at launch (code $($app.ExitCode))" }
+          New-Item -ItemType Directory -Force docs | Out-Null
+          pwsh build/capture-window.ps1 -AppProcessId $app.Id -OutFile "$PWD/docs/screenshot-main.png"
+          Stop-Process -Id $app.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: docs/screenshot-main.png
