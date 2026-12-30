@@ -28,7 +28,7 @@ jobs:
         run: |
           python tests/make_test_workbook.py "$env:TEMP/sample.xlsx"
           $exe = (Resolve-Path "dist/app/ExcelToPDF/ExcelToPDF.exe").Path
-          $app = Start-Process $exe -ArgumentList "$env:TEMP/sample.xlsx" -PassThru
+          $app = Start-Process $exe -ArgumentList '--preview', "$env:TEMP/sample.xlsx" -PassThru
           Start-Sleep -Seconds 25
           $app.Refresh()
           if ($app.HasExited) { throw "The app exited at launch (code $($app.ExitCode))" }

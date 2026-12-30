@@ -36,8 +36,9 @@ def resource_path(relative: str) -> Path:
 
 
 class App(ctk.CTk):
-    def __init__(self, preload: Path | None = None) -> None:
+    def __init__(self, preload: Path | None = None, reader=None) -> None:
         super().__init__()
+        self.reader = reader or self._read_with_excel
         self.settings = settings.load()
         self.mode = self._resolve_mode(self.settings.get("theme", "system"))
         ctk.set_appearance_mode(self.mode)
@@ -58,7 +59,8 @@ class App(ctk.CTk):
         self._set_icon()
 
         self._build()
-        self._hook_drop()
+        self.drop_target = None
+        self.after(200, self._hook_drop)
         self.bind("<Control-o>", lambda _e: self.browse())
         self.bind("<Control-O>", lambda _e: self.browse())
         self.bind("<Control-p>", lambda _e: self.start_export())
@@ -454,6 +456,14 @@ class App(ctk.CTk):
         self._set_busy(True, f"Reading {path.name} with Excel...")
         threading.Thread(target=self._load_worker, args=(path,), daemon=True).start()
 
+    @staticmethod
+    def _read_with_excel(path: Path) -> list[SheetInfo]:
+        session = WorkbookSession(path)
+        try:
+            return session.open()
+        finally:
+            session.close()
+
     def _load_worker(self, path: Path) -> None:
         try:
             import pythoncom
@@ -462,11 +472,7 @@ class App(ctk.CTk):
         except Exception:  # noqa: BLE001 - not needed on some builds
             pass
         try:
-            session = WorkbookSession(path)
-            try:
-                sheets = session.open()
-            finally:
-                session.close()
+            sheets = self.reader(path)
             self.after(0, lambda: self._loaded(path, sheets))
         except ExcelError as exc:
             self.after(0, lambda: self._failed(str(exc)))
@@ -613,15 +619,16 @@ class App(ctk.CTk):
 
     def _on_close(self) -> None:
         try:
-            self.drop_target.remove()
+            if self.drop_target is not None:
+                self.drop_target.remove()
         except Exception:  # noqa: BLE001
             pass
         self.destroy()
 
 
-def main(preload: Path | None = None) -> int:
+def main(preload: Path | None = None, reader=None) -> int:
     theme.enable_dpi_awareness()
     theme.set_app_user_model_id()
-    app = App(preload=preload)
+    app = App(preload=preload, reader=reader)
     app.mainloop()
     return 0

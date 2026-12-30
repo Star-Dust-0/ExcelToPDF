@@ -50,7 +50,7 @@ def test_lists_every_sheet_with_its_real_settings(workbook, excel_ready):
     assert names == ["Summary", "Landscape", "HiddenNotes", "Chart1"]
     by_name = {s.name: s for s in sheets}
     assert by_name["Summary"].visibility != HIDDEN
-    assert by_name["Summary"].print_area == "$A$1:$F$20"
+    assert "A1:F20" in by_name["Summary"].print_area.replace("$", "")
     assert by_name["Landscape"].orientation == "landscape"
     assert by_name["HiddenNotes"].visibility == HIDDEN
     assert not by_name["HiddenNotes"].printable

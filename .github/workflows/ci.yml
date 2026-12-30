@@ -25,6 +25,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Which Excel is on this runner
+        continue-on-error: true
         run: |
           python -c "from excel_to_pdf.excel import excel_version; print('Excel', excel_version())"
 

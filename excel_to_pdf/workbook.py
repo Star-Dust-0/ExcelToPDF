@@ -58,6 +58,8 @@ def format_print_area(print_area: str) -> str:
     text = (print_area or "").strip()
     if not text:
         return ""
+    if "!" in text:  # a stored area can carry its sheet name: 'Sheet1'!$A$1:$H$40
+        text = text.rsplit("!", 1)[1]
     return text.replace("$", "").replace(",", ", ")
 
 

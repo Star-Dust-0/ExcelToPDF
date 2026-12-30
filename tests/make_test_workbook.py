@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from openpyxl import Workbook
+from openpyxl.styles import Font
 from openpyxl.chart import BarChart, Reference
 
 
@@ -15,7 +16,7 @@ def build(path: str | Path) -> Path:
     summary = wb.active
     summary.title = "Summary"
     summary["A1"] = "Quarterly summary"
-    summary["A1"].font = summary["A1"].font.copy(bold=True, size=14)
+    summary["A1"].font = Font(bold=True, size=14)
     for row in range(3, 20):
         summary.cell(row=row, column=1, value=f"Item {row - 2}")
         summary.cell(row=row, column=2, value=row * 10)

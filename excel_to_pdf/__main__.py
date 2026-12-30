@@ -47,6 +47,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--self-test", metavar="WORKBOOK", help=argparse.SUPPRESS)
     parser.add_argument("--report", metavar="FILE", help=argparse.SUPPRESS)
     parser.add_argument("--version", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--preview",
+        metavar="WORKBOOK",
+        help=argparse.SUPPRESS,
+    )
     parser.add_argument("workbook", nargs="?", help=argparse.SUPPRESS)
     args, _unknown = parser.parse_known_args(argv)
 
@@ -60,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
 
     from .app import main as run_app
 
+    if args.preview:
+        from .preview import read_sheets
+
+        return run_app(Path(args.preview), reader=read_sheets)
     preload = Path(args.workbook) if args.workbook else None
     return run_app(preload)
 
