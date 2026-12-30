@@ -23,21 +23,30 @@ jobs:
       - name: Build the folder app
         run: pyinstaller build/ExcelToPDF.spec --distpath dist/app --workpath build/pyinstaller --noconfirm
 
-      - name: Open a workbook and capture the window
+      - name: Open a workbook and capture the window, light and dark
         shell: pwsh
         run: |
           python tests/make_test_workbook.py "$env:TEMP/sample.xlsx"
           $exe = (Resolve-Path "dist/app/ExcelToPDF/ExcelToPDF.exe").Path
-          $app = Start-Process $exe -ArgumentList '--preview', "$env:TEMP/sample.xlsx" -PassThru
-          Start-Sleep -Seconds 25
-          $app.Refresh()
-          if ($app.HasExited) { throw "The app exited at launch (code $($app.ExitCode))" }
           New-Item -ItemType Directory -Force docs | Out-Null
-          pwsh build/capture-window.ps1 -AppProcessId $app.Id -OutFile "$PWD/docs/screenshot-main.png"
-          Stop-Process -Id $app.Id -Force
+          New-Item -ItemType Directory -Force "$env:APPDATA/ExcelToPDF" | Out-Null
+
+          foreach ($theme in @('light', 'dark')) {
+            "{`"theme`": `"$theme`"}" | Set-Content "$env:APPDATA/ExcelToPDF/settings.json" -Encoding utf8
+            $app = Start-Process $exe -ArgumentList '--preview', "$env:TEMP/sample.xlsx" -PassThru
+            Start-Sleep -Seconds 22
+            $app.Refresh()
+            if ($app.HasExited) { throw "The app exited at launch (code $($app.ExitCode))" }
+            $name = if ($theme -eq 'light') { 'docs/screenshot-main.png' } else { 'docs/screenshot-dark.png' }
+            pwsh build/capture-window.ps1 -AppProcessId $app.Id -OutFile "$PWD/$name"
+            Stop-Process -Id $app.Id -Force
+            Start-Sleep -Seconds 3
+          }
           Get-Content "$env:APPDATA/ExcelToPDF/app.log" -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
         with:
           name: screenshot
-          path: docs/screenshot-main.png
+          path: |
+            docs/screenshot-main.png
+            docs/screenshot-dark.png

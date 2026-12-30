@@ -393,6 +393,7 @@ class App(ctk.CTk):
         )
         self.progress.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         self.progress.set(0)
+        self.progress.grid_remove()
 
         buttons = ctk.CTkFrame(footer, fg_color="transparent")
         buttons.grid(row=0, column=1, rowspan=2, padx=(16, 0), sticky="e")
@@ -598,12 +599,14 @@ class App(ctk.CTk):
         for button in (self.print_button, self.folder_button, self.open_pdf_button):
             button.configure(state=state)
         if busy:
+            self.progress.grid()
             self.progress.configure(mode="indeterminate")
             self.progress.start()
         else:
             self.progress.stop()
             self.progress.configure(mode="determinate")
             self.progress.set(1 if self.last_pdf else 0)
+            self.progress.grid_remove()
         if message:
             self.status_label.configure(text=message, text_color=self.palette["muted"])
 
