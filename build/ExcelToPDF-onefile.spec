@@ -23,7 +23,7 @@ hiddenimports = [
 ] + collect_submodules("customtkinter")
 
 a = Analysis(
-    [str(ROOT / "excel_to_pdf" / "__main__.py")],
+    [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
     binaries=[],
     datas=datas,
