@@ -32,7 +32,7 @@ DisableProgramGroupPage=yes
 CloseApplications=no
 UninstallDisplayName=ExcelToPDF
 UninstallDisplayIcon={app}\ExcelToPDF.exe
-SetupIconFile={#BuildDir}\assets\icon.ico
+SetupIconFile=..\assets\icon.ico
 
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
